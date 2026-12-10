@@ -30,21 +30,26 @@ class Job:
         else:
             self.publish(END)
 
-    async def frames(self):
+        finally:
+            self.metrics.increment("producer_done")
+
+    def attach(self):
         listener = asyncio.Queue()
+        for event in self.history.replay():
+            listener.put_nowait(event)
         self.listeners.add(listener)
         if self.task is None:
             self.task = asyncio.create_task(self.run(), name=f"stream:{self.request.artifact}")
-        try:
-            while True:
-                event = await listener.get()
-                if event is END:
-                    return
-                if isinstance(event, Failure):
-                    raise event.error
-                yield event
-        finally:
-            self.listeners.discard(listener)
+        return listener
+
+    async def frames(self, listener):
+        while True:
+            event = await listener.get()
+            if event is END:
+                return
+            if isinstance(event, Failure):
+                raise event.error
+            yield event
 
     async def stop(self):
         if self.task is not None and not self.task.done():

@@ -20,13 +20,19 @@ class Relay:
     async def subscribe(self, request):
         key = stream_key(request)
         job = self.jobs.get(key)
-        if job is None:
+        if job is None or job.history.terminal is not None:
             plugin = self.registry.resolve(request)
             job = Job(request, plugin, self.upstream, self.max_attempts, self.metrics)
             self.jobs[key] = job
+        listener = job.attach()
+        self.metrics.increment("join")
         try:
-            async for frame in job.frames():
+            async for frame in job.frames(listener):
                 yield frame
         finally:
-            self.jobs.pop(key, None)
-            await job.stop()
+            job.listeners.remove(listener)
+            self.metrics.increment("consumer_done")
+            if not job.listeners:
+                if self.jobs.get(key) is job:
+                    del self.jobs[key]
+                await job.stop()

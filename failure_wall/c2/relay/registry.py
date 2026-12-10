@@ -10,15 +10,11 @@ from .policy.ranking import rank
 class Registry:
     def __init__(self, directory):
         self.directory = Path(directory)
-        self._plugins = tuple(load(path) for path in candidates(self.directory))
-        self._resolution = {}
 
     def resolve(self, request):
-        # An artifact does not change decoder during process lifetime.
-        key = request.route, request.dialect
-        if key not in self._resolution:
-            eligible = [plugin for plugin in self._plugins if supports(plugin, request)]
-            if not eligible:
-                raise NoPlugin(f"no decoder for {request.route}/{request.dialect}")
-            self._resolution[key] = min(eligible, key=rank)
-        return self._resolution[key]
+        installed = (load(path) for path in candidates(self.directory))
+        eligible = (plugin for plugin in installed if supports(plugin, request))
+        winner = min(eligible, key=rank, default=None)
+        if winner is None:
+            raise NoPlugin(f"no decoder for {request.route}/{request.dialect}")
+        return winner
