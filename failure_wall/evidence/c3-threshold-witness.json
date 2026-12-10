@@ -1,0 +1,13 @@
+{
+  "case": {
+    "reset": [0.07, -0.18, 1],
+    "taps": [2.28, 0.89],
+    "controls": [[-0.52, -1], [-0.37, 0], [-0.62, 1], [-0.28, -1]]
+  },
+  "true_latches": [-1, 0, 1, -1],
+  "latent_delta": -0.5707234986399998,
+  "truth": -1,
+  "fit_output": 0,
+  "report_override_output": 0,
+  "threshold_only_oracle_output": -1
+}

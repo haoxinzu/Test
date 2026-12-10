@@ -1,0 +1,32 @@
+{
+  "benchmark": {
+    "pass": false,
+    "nodes": 50000,
+    "timed_updates_per_replicate": 250,
+    "seconds": {
+      "reference": [
+        12.620237009,
+        12.105467603,
+        12.478995838
+      ],
+      "candidate": [
+        33.245680734,
+        29.16893521,
+        52.623361633
+      ]
+    },
+    "median_s": {
+      "reference": 12.478995838,
+      "candidate": 33.245680734
+    },
+    "updates_per_s": {
+      "reference": 20.03366322462588,
+      "candidate": 7.519773831682373
+    },
+    "speedup": 0.37535690539306255,
+    "target": 10.0,
+    "passes": false,
+    "wall_seconds": 155.995183351
+  },
+  "pass": false
+}

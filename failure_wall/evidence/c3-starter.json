@@ -1,0 +1,7 @@
+{
+  "pass": false,
+  "error": "RuntimeError: Traceback (most recent call last):\n  File \"/workspace/failure_wall/c3/predictor.py\", line 11, in <module>\n    print(json.dumps(predict(json.loads(line))))\n                     ^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/workspace/failure_wall/c3/predictor.py\", line 6, in predict\n    raise NotImplementedError(\"identify the dynamics and implement the predictor\")\nNotImplementedError: identify the dynamics and implement the predictor\n",
+  "probe_count": 0,
+  "total": 1200,
+  "wall_seconds": 0.033924581
+}

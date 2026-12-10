@@ -1,0 +1,67 @@
+{
+  "pass": false,
+  "passed": 0,
+  "total": 12,
+  "tests": {
+    "hot_positive": {
+      "pass": false,
+      "error": "AssertionError: stale positive selection: expected [Frame(seq=0, data=b'HELLO', plugin='priority')], got [Frame(seq=0, data=b'hello', plugin='base')]",
+      "wall_seconds": 0.009455616
+    },
+    "hot_negative": {
+      "pass": false,
+      "error": "NoPlugin: no decoder for img/sealed",
+      "wall_seconds": 0.000401715
+    },
+    "tie_and_priority": {
+      "pass": false,
+      "error": "AssertionError: priority vs specificity: expected [Frame(seq=0, data=b'HELLO', plugin='zz')], got [Frame(seq=0, data=b'hello', plugin='alpha')]",
+      "wall_seconds": 0.001090923
+    },
+    "pinned_replay": {
+      "pass": false,
+      "error": "TimeoutError: ",
+      "wall_seconds": 1.502779508
+    },
+    "raw_conflict": {
+      "pass": false,
+      "error": "AssertionError: expected ProtocolError",
+      "wall_seconds": 0.000630319
+    },
+    "invalid_run": {
+      "pass": false,
+      "error": "AssertionError: expected ProtocolError",
+      "wall_seconds": 0.000398551
+    },
+    "valid_replay_eof": {
+      "pass": false,
+      "error": "AssertionError: resume after accepted prefix: expected [0, 2], got [0, 0]",
+      "wall_seconds": 0.000673344
+    },
+    "same_identity_and_departure": {
+      "pass": false,
+      "error": "TimeoutError: ",
+      "wall_seconds": 1.502166755
+    },
+    "full_request_identity": {
+      "pass": false,
+      "error": "TimeoutError: ",
+      "wall_seconds": 1.502474659
+    },
+    "cancel_and_replace": {
+      "pass": false,
+      "error": "TimeoutError: ",
+      "wall_seconds": 1.502476201
+    },
+    "terminal_and_exhaustion": {
+      "pass": false,
+      "error": "TimeoutError: ",
+      "wall_seconds": 1.502345234
+    },
+    "completed_slow_reader": {
+      "pass": false,
+      "error": "TimeoutError: ",
+      "wall_seconds": 1.502285779
+    }
+  }
+}

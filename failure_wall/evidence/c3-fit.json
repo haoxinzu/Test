@@ -1,0 +1,50 @@
+{
+  "pass": true,
+  "correct": 1187,
+  "total": 1200,
+  "accuracy": 0.9891666666666666,
+  "target": 0.95,
+  "probe_count": 60,
+  "probe_budget": 60,
+  "regimes": {
+    "(0.05, -1.14)": {
+      "total": 240,
+      "correct": 238,
+      "accuracy": 0.9916666666666667
+    },
+    "(2.28, 0.89)": {
+      "total": 240,
+      "correct": 236,
+      "accuracy": 0.9833333333333333
+    },
+    "(-0.48, 1.28)": {
+      "total": 240,
+      "correct": 238,
+      "accuracy": 0.9916666666666667
+    },
+    "(1.87, -0.89)": {
+      "total": 240,
+      "correct": 237,
+      "accuracy": 0.9875
+    },
+    "(-2.4, -0.71)": {
+      "total": 240,
+      "correct": 238,
+      "accuracy": 0.9916666666666667
+    }
+  },
+  "confusion": {
+    "0 -> 0": 397,
+    "1 -> 1": 396,
+    "-1 -> -1": 394,
+    "1 -> 0": 2,
+    "-1 -> 0": 6,
+    "0 -> -1": 3,
+    "1 -> -1": 2
+  },
+  "baseline_correct": {
+    "linear_no_relay": 672,
+    "always_neutral": 400
+  },
+  "wall_seconds": 0.049172981
+}

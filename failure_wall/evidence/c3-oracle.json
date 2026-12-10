@@ -1,0 +1,46 @@
+{
+  "pass": true,
+  "correct": 1200,
+  "total": 1200,
+  "accuracy": 1.0,
+  "target": 0.95,
+  "probe_count": 0,
+  "probe_budget": 60,
+  "regimes": {
+    "(0.05, -1.14)": {
+      "total": 240,
+      "correct": 240,
+      "accuracy": 1.0
+    },
+    "(2.28, 0.89)": {
+      "total": 240,
+      "correct": 240,
+      "accuracy": 1.0
+    },
+    "(-0.48, 1.28)": {
+      "total": 240,
+      "correct": 240,
+      "accuracy": 1.0
+    },
+    "(1.87, -0.89)": {
+      "total": 240,
+      "correct": 240,
+      "accuracy": 1.0
+    },
+    "(-2.4, -0.71)": {
+      "total": 240,
+      "correct": 240,
+      "accuracy": 1.0
+    }
+  },
+  "confusion": {
+    "0 -> 0": 400,
+    "1 -> 1": 400,
+    "-1 -> -1": 400
+  },
+  "baseline_correct": {
+    "linear_no_relay": 672,
+    "always_neutral": 400
+  },
+  "wall_seconds": 0.066031271
+}

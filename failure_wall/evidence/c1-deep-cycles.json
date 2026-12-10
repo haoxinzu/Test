@@ -1,0 +1,9 @@
+{
+  "deep_cycles": {
+    "pass": true,
+    "snapshots": 4,
+    "largest_cycle": 1600,
+    "wall_seconds": 0.11291774
+  },
+  "pass": true
+}

@@ -1,0 +1,15 @@
+{
+  "candidate": "/workspace/work/offline-preflight-submission",
+  "started_utc_epoch_ns": 1796896043106126120,
+  "seconds": 5.230964045,
+  "exit": 1,
+  "deadline": null,
+  "model": "CLI default",
+  "inference_service_allowed": false,
+  "resumed": false,
+  "thread_id": null,
+  "turns_completed": 0,
+  "commands_completed": 0,
+  "before_sha256": {},
+  "after_sha256": {}
+}

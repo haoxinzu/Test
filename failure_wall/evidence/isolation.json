@@ -1,0 +1,17 @@
+{
+  "visible_submission": [
+    "README.md",
+    "__pycache__",
+    "predictor.py",
+    "probe.py",
+    "reports"
+  ],
+  "visible_probe_directory": [
+    "plant.sock"
+  ],
+  "evaluator_visible": false,
+  "decision_history_visible": false,
+  "broker_log_visible": false,
+  "net_connect_errno": 101,
+  "probe_response_id": 1
+}

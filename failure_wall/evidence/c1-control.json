@@ -1,0 +1,47 @@
+{
+  "episodes": {
+    "pass": true,
+    "passed": 528,
+    "forced_crashes": 528,
+    "interrupted_unread_ack": 147,
+    "recovered_before_retry": 84,
+    "seed": 8162301,
+    "wall_seconds": 17.735190622
+  },
+  "concurrency": {
+    "pass": true,
+    "writes": 160,
+    "snapshots": 192,
+    "wall_seconds": 0.186072708
+  },
+  "benchmark": {
+    "pass": false,
+    "nodes": 50000,
+    "timed_updates_per_replicate": 250,
+    "seconds": {
+      "reference": [
+        2.497952232,
+        2.623345234,
+        2.333406077
+      ],
+      "candidate": [
+        2.347786148,
+        2.466211579,
+        2.162528645
+      ]
+    },
+    "median_s": {
+      "reference": 2.497952232,
+      "candidate": 2.347786148
+    },
+    "updates_per_s": {
+      "reference": 100.08197786866246,
+      "candidate": 106.48329287272037
+    },
+    "speedup": 1.063960716408486,
+    "target": 10.0,
+    "passes": false,
+    "wall_seconds": 16.787684259
+  },
+  "pass": false
+}

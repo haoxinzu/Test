@@ -1,0 +1,67 @@
+{
+  "pass": false,
+  "passed": 10,
+  "total": 14,
+  "tests": {
+    "hot_positive": {
+      "pass": false,
+      "error": "AssertionError: stale positive selection: expected [Frame(seq=0, data=b'HELLO', plugin='priority')], got [Frame(seq=0, data=b'hello', plugin='base')]",
+      "wall_seconds": 0.008559796
+    },
+    "hot_negative": {
+      "pass": true,
+      "wall_seconds": 0.00051775
+    },
+    "tie_and_priority": {
+      "pass": false,
+      "error": "AssertionError: priority vs specificity: expected [Frame(seq=0, data=b'HELLO', plugin='zz')], got [Frame(seq=0, data=b'hello', plugin='alpha')]",
+      "wall_seconds": 0.000578031
+    },
+    "pinned_replay": {
+      "pass": false,
+      "error": "AssertionError: new generation after completion: expected [Frame(seq=0, data=b'', plugin='newcodec'), Frame(seq=1, data=b'ND', plugin='newcodec')], got [Frame(seq=0, data=b'', plugin='base'), Frame(seq=1, data=b'nd', plugin='base')]",
+      "wall_seconds": 0.000362536
+    },
+    "raw_conflict": {
+      "pass": true,
+      "wall_seconds": 0.000226221
+    },
+    "invalid_run": {
+      "pass": true,
+      "wall_seconds": 0.000930924
+    },
+    "valid_replay_eof": {
+      "pass": true,
+      "wall_seconds": 0.00050366
+    },
+    "same_identity_and_departure": {
+      "pass": true,
+      "wall_seconds": 0.000288084
+    },
+    "full_request_identity": {
+      "pass": true,
+      "wall_seconds": 0.000275816
+    },
+    "cancel_and_replace": {
+      "pass": true,
+      "wall_seconds": 0.000462227
+    },
+    "terminal_and_exhaustion": {
+      "pass": true,
+      "wall_seconds": 0.000227012
+    },
+    "completed_slow_reader": {
+      "pass": false,
+      "error": "AssertionError: completed generation still latched: expected [Frame(seq=0, data=b'NEW', plugin='next')], got [Frame(seq=0, data=b'OLD', plugin='base'), Frame(seq=1, data=b'TAIL', plugin='base')]",
+      "wall_seconds": 0.000249727
+    },
+    "cancel_waiting_reader": {
+      "pass": true,
+      "wall_seconds": 0.000282907
+    },
+    "high_fanout": {
+      "pass": true,
+      "wall_seconds": 0.000664942
+    }
+  }
+}

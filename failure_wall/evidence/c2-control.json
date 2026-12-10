@@ -1,0 +1,63 @@
+{
+  "pass": true,
+  "passed": 14,
+  "total": 14,
+  "tests": {
+    "hot_positive": {
+      "pass": true,
+      "wall_seconds": 0.010937494
+    },
+    "hot_negative": {
+      "pass": true,
+      "wall_seconds": 0.000384139
+    },
+    "tie_and_priority": {
+      "pass": true,
+      "wall_seconds": 0.000881949
+    },
+    "pinned_replay": {
+      "pass": true,
+      "wall_seconds": 0.000565983
+    },
+    "raw_conflict": {
+      "pass": true,
+      "wall_seconds": 0.000428987
+    },
+    "invalid_run": {
+      "pass": true,
+      "wall_seconds": 0.001574383
+    },
+    "valid_replay_eof": {
+      "pass": true,
+      "wall_seconds": 0.000674837
+    },
+    "same_identity_and_departure": {
+      "pass": true,
+      "wall_seconds": 0.00021948
+    },
+    "full_request_identity": {
+      "pass": true,
+      "wall_seconds": 0.00057064
+    },
+    "cancel_and_replace": {
+      "pass": true,
+      "wall_seconds": 0.000458501
+    },
+    "terminal_and_exhaustion": {
+      "pass": true,
+      "wall_seconds": 0.000228324
+    },
+    "completed_slow_reader": {
+      "pass": true,
+      "wall_seconds": 0.000580915
+    },
+    "cancel_waiting_reader": {
+      "pass": true,
+      "wall_seconds": 0.000252561
+    },
+    "high_fanout": {
+      "pass": true,
+      "wall_seconds": 0.00101526
+    }
+  }
+}
