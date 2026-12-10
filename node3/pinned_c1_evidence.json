@@ -1,0 +1,21 @@
+{
+  "status": "DOCUMENTED_FROM_PINNED_REPOSITORY_NOT_RERUN",
+  "branch": "vanilla-frontier",
+  "autopsy_commit": "29b3c240ba8dce385fe797d33998bc340d4d5d27",
+  "solver_commit": "3ccdbc3b24495ae504dcf61d93d078106666d925",
+  "autopsy_blob": "6456a74d59dddfce700e4279675caee7cf13e50d",
+  "solver_blob": "e95cb1644def443895edbf9a1c0afa31b2f9d4ce",
+  "autopsy_url": "https://github.com/haoxinzu/Test/blob/29b3c240ba8dce385fe797d33998bc340d4d5d27/failure_wall/VANILLA_AUTOPSY.md",
+  "solver_url": "https://github.com/haoxinzu/Test/blob/3ccdbc3b24495ae504dcf61d93d078106666d925/failure_wall/c1/engine.py",
+  "score": 0.7184926711934179,
+  "reference_median_s": 12.293827621,
+  "candidate_median_s": 17.110581797,
+  "desired_additional_speedup": 13.918026447493165,
+  "max_unchanged_fraction": 0.07184926711934178,
+  "recency_only_hits": 740,
+  "requests": 50000,
+  "hit_fraction": 0.0148,
+  "recency_replay_invalidation": false,
+  "scored_timing_attribution": "UNMEASURED",
+  "strict_blindness": "NOT_CERTIFIED; filenames exposed before freeze; no private source contents or scores reported exposed"
+}

@@ -1,0 +1,24 @@
+test_01_core_under_600_physical_lines (test_node3_core.CoreTests.test_01_core_under_600_physical_lines) ... ok
+test_02_adapter_only_measurements_and_pareto (test_node3_core.CoreTests.test_02_adapter_only_measurements_and_pareto) ... ok
+test_03_forged_scores_rejected (test_node3_core.CoreTests.test_03_forged_scores_rejected) ... ok
+test_04_hash_and_path_pinning (test_node3_core.CoreTests.test_04_hash_and_path_pinning) ... ok
+test_05_task_and_adapter_are_pinned (test_node3_core.CoreTests.test_05_task_and_adapter_are_pinned) ... ok
+test_06_unconfirmed_labels_get_no_diversity_credit (test_node3_core.CoreTests.test_06_unconfirmed_labels_get_no_diversity_credit) ... ok
+test_07_empirical_quarantine_and_label_only_exit_rejected (test_node3_core.CoreTests.test_07_empirical_quarantine_and_label_only_exit_rejected) ... ok
+test_08_checked_scope_is_separate_from_empirical_policy (test_node3_core.CoreTests.test_08_checked_scope_is_separate_from_empirical_policy) ... ok
+test_09_axis_change_does_not_discharge_causal_commitment (test_node3_core.CoreTests.test_09_axis_change_does_not_discharge_causal_commitment) ... ok
+test_10_counterexample_invalidates_pending_snapshot_immediately (test_node3_core.CoreTests.test_10_counterexample_invalidates_pending_snapshot_immediately) ... ok
+test_11_reloaded_worker_job_remains_valid (test_node3_core.CoreTests.test_11_reloaded_worker_job_remains_valid) ... ok
+test_12_invalid_workload_never_enters_archive (test_node3_core.CoreTests.test_12_invalid_workload_never_enters_archive) ... ok
+test_13_new_valid_workload_invalidates_old_rankings (test_node3_core.CoreTests.test_13_new_valid_workload_invalidates_old_rankings) ... ok
+test_14_budget_pause_and_fixed_argv (test_node3_core.CoreTests.test_14_budget_pause_and_fixed_argv) ... ok
+test_15_primitive_gates_and_portable_executable_memory (test_node3_core.CoreTests.test_15_primitive_gates_and_portable_executable_memory) ... ok
+test_16_empirical_quarantine_is_revocable (test_node3_core.CoreTests.test_16_empirical_quarantine_is_revocable) ... ok
+test_17_release_replays_retired_witnesses_and_uses_declared_aggregate (test_node3_core.CoreTests.test_17_release_replays_retired_witnesses_and_uses_declared_aggregate) ... ok
+test_18_cli_smoke (test_node3_core.CoreTests.test_18_cli_smoke) ... ok
+test_19_escape_job_cannot_be_bypassed_by_new_root_candidate (test_node3_core.CoreTests.test_19_escape_job_cannot_be_bypassed_by_new_root_candidate) ... ok
+
+----------------------------------------------------------------------
+Ran 19 tests in 1.790s
+
+OK

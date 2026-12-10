@@ -1,0 +1,42 @@
+{
+  "package": "Node 3 reference controller and blueprint",
+  "status": "DESIGN_PROPOSED_PROTOCOL_TESTS_OBSERVED_EXTERNAL_PERFORMANCE_NOT_RUN",
+  "files": {
+    "README.md": {
+      "bytes": 2061,
+      "sha256": "b89783b8fc5796f2245ffb5ef5bd4bee1dc0e25ab924415ea94508338019d75a"
+    },
+    "Node3_Engineering_Specification.md": {
+      "bytes": 41051,
+      "sha256": "e2f183d42ef10a7fbb73cb6600b7e38ab766702c95e2e4f2b6c1bcdd960e0de5"
+    },
+    "NODE3_CORE_CONTRACT.md": {
+      "bytes": 14226,
+      "sha256": "9f0549c47a0ecb122a56cb8b6f124cf33efb42384804a9d804d348271ea895e0"
+    },
+    "node3_core.py": {
+      "bytes": 29699,
+      "sha256": "b44323d249fe48804b586533e46aa9b636e07c212cc31d17ee304f18dd9376d1"
+    },
+    "fixture_adapter.py": {
+      "bytes": 3579,
+      "sha256": "66f72dd847e56ed265b670bf4ee759f51c370db9bc7862590788a54d0f2c1d87"
+    },
+    "test_node3_core.py": {
+      "bytes": 12395,
+      "sha256": "72ef865a4b4f91f30477ba176e0aa761e90f06fcb614c98ea4fb425c2bf2ebaa"
+    },
+    "verification_results.json": {
+      "bytes": 1589,
+      "sha256": "d0cfcee429668cd509063807bc67b64c82c930f9196e2320e7067b7bee51506d"
+    },
+    "conformance_test_log.txt": {
+      "bytes": 2538,
+      "sha256": "93abd3b57bfe45afe28fd1f991993d549cb03805f2b60d6b0ce89bb37d26a456"
+    },
+    "pinned_c1_evidence.json": {
+      "bytes": 1094,
+      "sha256": "50fc6f247c7957195fd5617fd1e8801d8f23c468a1ded096463e284e8a5e2954"
+    }
+  }
+}
