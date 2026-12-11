@@ -1,0 +1,37 @@
+{
+  "pressure": {
+    "version": "c1-contrasts/1",
+    "nodes": 50000,
+    "updates": 256,
+    "requests": {
+      "low": 3000,
+      "high": 65536
+    },
+    "contexts": [
+      419,
+      773
+    ],
+    "cells": {
+      "scale": {
+        "min_trials": 2,
+        "predicate": "00 vs 10, same low-change history"
+      },
+      "change": {
+        "min_trials": 2,
+        "predicate": "00 vs 01, same low-demand roots"
+      },
+      "joint": {
+        "min_trials": 2,
+        "predicate": "all four controlled corners"
+      }
+    }
+  },
+  "primary": {
+    "statistic": "ratio of medians of four-corner context totals",
+    "min_speedup": 10
+  },
+  "high_demand_high_change": {
+    "statistic": "median of paired context ratios",
+    "min_speedup": 10
+  }
+}

@@ -1,0 +1,18 @@
+{
+  "status": "OBSERVED_CONTROLLER_CONFORMANCE_ONLY",
+  "python": "3.12.16",
+  "base_core_sha256": "b44323d249fe48804b586533e46aa9b636e07c212cc31d17ee304f18dd9376d1",
+  "patched_core_sha256": "fc097dd449cd9141e55e00b918b42f377f57b21b59e6b5c84b1e34e4ef9d4eb4",
+  "core_physical_lines": 596,
+  "existing_tests": 19,
+  "new_tests": 23,
+  "total_tests": 42,
+  "original_19_test_method_ASTs_unchanged": true,
+  "fixture_migration": "Added explicit pressure policy and controlled adapter attestations; all existing test-method bodies unchanged",
+  "returncode": 0,
+  "elapsed_wall_seconds": 4.444496058999903,
+  "patch_applies_and_reconstructs_exact_output": true,
+  "c1_rerun": "NOT_RUN",
+  "d1_qualification": "NOT_RUN",
+  "reported_run_access": "GitHub did not resolve 77035f7 or 727e0a6; these results are user reported"
+}

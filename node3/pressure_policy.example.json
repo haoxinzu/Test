@@ -1,0 +1,19 @@
+{
+  "pressure": {
+    "version": "contrasts/1",
+    "cells": {
+      "scale": {
+        "min_trials": 2,
+        "predicate": "Vary load across frozen public bounds while holding semantic-change regime and other factors fixed"
+      },
+      "change": {
+        "min_trials": 2,
+        "predicate": "Vary effective semantic-dependency pressure across frozen bounds while holding load and other factors fixed"
+      },
+      "joint": {
+        "min_trials": 2,
+        "predicate": "Execute the registered four-corner interaction, including high load and effective semantic change"
+      }
+    }
+  }
+}

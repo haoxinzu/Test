@@ -1,0 +1,443 @@
+--- a/node3_core.py
++++ b/node3_core.py
+@@ -255,7 +255,7 @@
+             best = min(positive(v) for v in timings.values())
+             gap = self.task["target_speedup"] * best / positive(result["reference_seconds"]) - 1
+             known = {w["mechanism"] for w in self.s["workloads"].values()}
+-            if gap <= 0 and mechanism in known:
++            if gap <= 0 and mechanism in known and not any(self.pressure_debt(c) for c in self.s["frontier"]):
+                 raise ValueError("no comparative regret or new cost mechanism")
+         wid = digest({"files": identity(files), "task": self.s["task_digest"]})
+         if wid in self.s["workloads"]:
+@@ -276,10 +276,16 @@
+ 
+     def evaluate(self, cid, wid):
+         c, w = self.s["candidates"][cid], self.s["workloads"][wid]
++        self.s["measurements"].pop(cid + ":" + wid, None)
++        self.refresh()  # a failed/timeout retry cannot retain old coverage or ranking
++        self.save("evaluation_invalidated", {"candidate": cid, "workload": wid})
+         result, rid = self.invoke("evaluate", candidate=c["files"], workload=w["files"],
+-                                  prediction=c["prediction"], class_key=c["class_key"])
++            prediction=c["prediction"], class_key=c["class_key"],
++            pressure_policy=self.task.get("release_policy", {}).get("pressure", {}))
+         correct = result.get("correct") is True
+-        item = {"correct": correct, "receipt": rid, "profile": result.get("profile", {})}
++        item = {"correct": correct, "receipt": rid, "profile": result.get("profile", {}),
++                "pressure": result.get("pressure", {}),
++                "nonce": load(self.root / "receipts" / (rid + ".json"))["request"]["nonce"]}
+         if correct:
+             item.update(seconds=positive(result["seconds"]),
+                         reference_seconds=positive(result["reference_seconds"]),
+@@ -366,6 +372,33 @@
+                               "scope": b["scope"], "status": b["status"], "receipt": b["receipt"]})
+         return contracts
+ 
++    def pressure_debt(self, cid):
++        plan = self.task.get("release_policy", {}).get("pressure", {})
++        cells = plan.get("cells", {}) if isinstance(plan, dict) else {}
++        if not cells or not isinstance(cells, dict) or any(not isinstance(v, dict)
++                or type(v.get("min_trials")) is not int or v["min_trials"] < 1 for v in cells.values()):
++            return {"PRESSURE_POLICY_REQUIRED": 1}
++        counts, seen = dict.fromkeys(cells, 0), set()
++        artifact = digest(identity(self.s["candidates"][cid]["files"]))
++        for wid, w in self.s["workloads"].items():
++            m = self.s["measurements"].get(cid + ":" + wid, {})
++            p = m.get("pressure", {})
++            if not m.get("correct") or not isinstance(p, dict) or p.get("candidate") != artifact:
++                continue
++            if (p.get("policy") != digest(plan) or p.get("nonce") != m.get("nonce")
++                    or p.get("workload") != digest(identity(w["files"]))):
++                continue
++            for t in p.get("trials", []) if isinstance(p.get("trials"), list) else []:
++                if not isinstance(t, dict): continue
++                cell, trial = t.get("cell"), t.get("trial")
++                if (isinstance(cell, str) and cell in cells and isinstance(trial, str)
++                        and len(trial) == 64 and all(c in "0123456789abcdef" for c in trial)
++                        and trial not in seen and t.get("satisfied") is True
++                        and isinstance(t.get("evidence"), str) and t["evidence"]):
++                    counts[cell] += 1
++                    seen.add(trial)
++        return {k: v["min_trials"] - counts[k] for k, v in cells.items() if counts[k] < v["min_trials"]}
++
+     def next(self):
+         if self.s["pending"] and self.s["pending"]["base_generation"] == self.s["generation"]:
+             return self.s["pending"]
+@@ -373,10 +406,10 @@
+             self.s["pending"] = None
+             self.save("stale_snapshot_revoked")
+         if not self.available() or self.s["turns"] >= self.limits["worker_turns"]:
+-            return {"status": "QUIESCENT", "reason": "paused or budget exhausted"}
++            return {"status": "QUIESCENT", "reason": "paused or budget exhausted", "release_status": "NOT_VALIDATED"}
+         for cid in list(self.s["candidates"]):
+             for wid, w in list(self.s["workloads"].items()):
+-                if w["active"] and cid + ":" + wid not in self.s["measurements"]:
++                if (w["active"] or self.pressure_debt(cid)) and cid + ":" + wid not in self.s["measurements"]:
+                     self.evaluate(cid, wid)
+         kinds = ["candidate", "candidate", "workload", "candidate", "primitive"]
+         kind = kinds[self.s["turns"] % len(kinds)] if self.s["frontier"] else "candidate"
+@@ -389,6 +422,11 @@
+                               if c["class_key"] in blocked - escaped), None)
+         if escape_parent:
+             kind = "candidate"
++        pressure_candidate = next((c for c in self.s["frontier"] if self.s["scores"][c]["worst_speedup"]
++            >= self.task["target_speedup"] and self.pressure_debt(c)), None) if not escape_parent else None
++        if pressure_candidate and "PRESSURE_POLICY_REQUIRED" in self.pressure_debt(pressure_candidate):
++            return {"status": "BLOCKED_CONFIG", "reason": "freeze a valid release_policy.pressure in a new task"}
++        if pressure_candidate: kind = "workload"
+         job = {"protocol": "node3.worker/1", "job_id": uuid.uuid4().hex,
+                "kind": kind, "task": self.task.get("public_contract", {}),
+                "base_generation": self.s["generation"] + 1, "target": self.task["target_speedup"],
+@@ -399,6 +437,9 @@
+                "axes_to_reconsider": list(AXES),
+                "escape_contracts": self.escape_contracts(),
+                "escape_parent": escape_parent,
++               "pressure_candidate": pressure_candidate,
++               "pressure_debt": self.pressure_debt(pressure_candidate) if pressure_candidate else {},
++               "pressure_policy": self.task.get("release_policy", {}).get("pressure", {}),
+                "instruction": "Return executable proposals with falsifiable cost predictions; labels alone establish no structural novelty."}
+         self.s["turns"] += 1
+         self.s["pending"] = job
+@@ -421,8 +462,12 @@
+                                        "usage_trust": "reported; not provider-verified"})
+         result = []
+         directory = Path(response_file).resolve().parent
++        if job.get("pressure_candidate") and len(response["proposals"]) != 1:
++            raise ValueError("pressure job requires one workload bundle containing the contrast suite")
+         for proposal in response["proposals"]:
+             try:
++                if job.get("pressure_candidate") and proposal.get("kind") != "workload":
++                    raise ValueError("pressure debt requires an executable workload proposal")
+                 if job.get("escape_parent") and (proposal.get("kind") != "candidate"
+                         or proposal.get("parent") != job["escape_parent"]):
+                     raise ValueError("frozen escape job requires its comparison parent; source reuse is optional")
+@@ -487,8 +532,11 @@
+         return {"revoked": ck}
+ 
+     def release_check(self, cid):
++        debt = self.pressure_debt(cid)
++        if debt:
++            return {"status": "BLOCKED_PRESSURE", "pressure_debt": debt, "held_out_external_grade": "NOT_RUN"}
+         rows = [self.evaluate(cid, wid) for wid in self.s["workloads"]]
+-        passed = bool(rows) and all(r["correct"] for r in rows)
++        passed = bool(rows) and all(r["correct"] for r in rows) and not self.pressure_debt(cid)
+         policy = self.task.get("release_policy")
+         aggregate = None
+         if passed and policy:
+@@ -499,7 +547,7 @@
+             passed = False
+         passed = passed and self.s["candidates"][cid]["class_key"] not in self.s["exclusions"]
+         return {"status": "DEVELOPMENT_GATES_PASS" if passed else "BLOCKED",
+-                "replayed_all_known_workloads": len(rows), "aggregate": aggregate,
++                "replayed_all_known_workloads": len(rows), "aggregate": aggregate, "pressure_debt": self.pressure_debt(cid),
+                 "held_out_external_grade": "NOT_RUN"}
+ 
+ 
+--- a/fixture_adapter.py
++++ b/fixture_adapter.py
+@@ -43,11 +43,24 @@
+                   "candidate_seconds": {k: w.get("seconds", 1) for k in p["candidate_ids"]},
+                   "reference_seconds": w.get("reference_seconds", 1)}
+     elif op == "evaluate":
++        if config.get("adapter_fail"): raise RuntimeError("controlled failed retry")
+         result = {"correct": True, "seconds": .01, "reference_seconds": 1,
+                   "peak_bytes": 4096, "profile": {"fixture": True}}
+         result.update(config.get("evaluate", {}))
+         workload = json.loads(Path(p["workload"][0]["path"]).read_text())
+         result.update(workload.get("evaluation", {}))
++        if config.get("pressure", True) is not False:
++            plan = p["pressure_policy"]
++            manifest = lambda files: [{k: f[k] for k in ("name", "sha256")} for f in files]
++            result["pressure"] = {"candidate": digest(manifest(p["candidate"])),
++                "workload": digest(manifest(p["workload"])), "policy": digest(plan),
++                "nonce": request["nonce"], "trials": [{"cell": cell,
++                    "trial": digest([workload.get("trial_basis", workload["mechanism"]), cell]),
++                    "satisfied": workload.get("pressure_satisfied", True),
++                    "evidence": "CONTROLLED_PRESSURE_FIXTURE_NOT_CAUSAL_PROOF"}
++                    for cell in workload.get("pressure_cells", list(plan.get("cells", {})))]}
++            if isinstance(config.get("pressure"), dict):
++                result["pressure"].update(config["pressure"])
+     elif op == "validate_primitive":
+         result = {"correct": True, "executed": True, "excluded_consumer": True,
+                   "scope": "controlled protocol fixture", "direct_cost": 10, "reuse_cost": 1}
+--- a/test_node3_core.py
++++ b/test_node3_core.py
+@@ -8,6 +8,11 @@
+ import unittest
+ 
+ from node3_core import AXES, Engine, digest, identity, write
++
++PRESSURE_PLAN = {"cells": {
++    "scale": {"min_trials": 1, "predicate": "controlled fixture scaling contrast"},
++    "change": {"min_trials": 1, "predicate": "controlled fixture validity contrast"},
++    "joint": {"min_trials": 1, "predicate": "controlled fixture interaction"}}}
+ 
+ 
+ class CoreTests(unittest.TestCase):
+@@ -22,7 +27,8 @@
+         self.task = {"adapter_argv": [sys.executable, str(self.adapter), str(self.cfg)],
+             "adapter_files": [{"path": str(self.adapter), "sha256": digest(self.adapter.read_bytes())}],
+             "target_speedup": 10,
+-            "release_policy": {"scored_strata": ["official"], "aggregation": "adapter_owned"},
++            "release_policy": {"scored_strata": ["official"], "aggregation": "adapter_owned",
++                               "pressure": copy.deepcopy(PRESSURE_PLAN)},
+             "limits": {"adapter_calls": 100, "worker_turns": 12, "wall_seconds": 120},
+             "initial_workloads": [{"kind": "workload", "files": [self.anchor], "description": "fixture"}]}
+         self.taskfile = self.base / "task.json"
+--- /dev/null
++++ b/test_pressure_gate.py
+@@ -0,0 +1,255 @@
++"""Release coverage regressions. Controlled adapter fixtures, not a performance benchmark."""
++import copy
++import json
++from pathlib import Path
++import unittest
++
++import test_node3_core as support
++from node3_core import Engine, digest, write
++
++
++class PressureTests(unittest.TestCase):
++    setUp = support.CoreTests.setUp
++    artifact = support.CoreTests.artifact
++    proposal = support.CoreTests.proposal
++    candidate = support.CoreTests.candidate
++    set_config = support.CoreTests.set_config
++    response = support.CoreTests.response
++
++    def new_run(self, plan, active=8):
++        task = copy.deepcopy(self.task)
++        if plan is None:
++            task["release_policy"].pop("pressure", None)
++        else:
++            task["release_policy"]["pressure"] = plan
++        task["limits"]["active_workloads"] = active
++        write(self.taskfile, task)
++        self.run_number = getattr(self, "run_number", 0) + 1
++        self.e = Engine.init(self.taskfile, self.base / ("pressure_run_" + str(self.run_number)))
++        self.wid = next(iter(self.e.s["workloads"]))
++
++    def trial(self, cell, canonical="physical contrast", **kw):
++        return dict(cell=cell, trial=digest(canonical), satisfied=True,
++                    evidence="CONTROLLED_FIXTURE", **kw)
++
++    def add_case(self, name, **fields):
++        fields.setdefault("mechanism", name)
++        f = self.artifact(name + ".json", json.dumps(fields))
++        return self.e.add_workload(
++            {"kind": "workload", "files": [f], "description": name}, self.base)
++
++    def test_20_fast_anchor_without_pressure_cannot_release(self):
++        self.set_config(pressure=False)
++        cid = self.candidate()
++        self.e.evaluate(cid, self.wid)
++        self.assertEqual(self.e.s["scores"][cid]["worst_speedup"], 100)
++        before = self.e.s["calls"]
++        r = self.e.release_check(cid)
++        self.assertEqual(r["status"], "BLOCKED_PRESSURE")
++        self.assertEqual(r["pressure_debt"], {"scale": 1, "change": 1, "joint": 1})
++        self.assertEqual(self.e.s["calls"], before)
++
++    def test_21_complete_coverage_allows_early_release(self):
++        cid = self.candidate()
++        self.e.evaluate(cid, self.wid)
++        self.e.s["turns"] = 3
++        self.assertEqual(self.e.pressure_debt(cid), {})
++        self.assertEqual(self.e.release_check(cid)["status"], "DEVELOPMENT_GATES_PASS")
++        self.assertEqual(self.e.s["turns"], 3)
++
++    def test_22_many_scale_trials_cannot_cover_other_axes(self):
++        self.set_config(pressure={"trials": [self.trial("scale", str(i)) for i in range(20)]})
++        cid = self.candidate()
++        self.e.evaluate(cid, self.wid)
++        self.assertEqual(self.e.pressure_debt(cid), {"change": 1, "joint": 1})
++
++    def test_23_joint_case_does_not_substitute_for_independent_contrasts(self):
++        self.set_config(pressure={"trials": [self.trial("joint")]})
++        cid = self.candidate()
++        self.e.evaluate(cid, self.wid)
++        self.assertEqual(self.e.pressure_debt(cid), {"scale": 1, "change": 1})
++
++    def test_24_semantically_ineffective_pressure_does_not_count(self):
++        t = self.trial("change")
++        t["satisfied"] = False
++        self.set_config(pressure={"trials": [t]})
++        cid = self.candidate()
++        self.e.evaluate(cid, self.wid)
++        self.assertEqual(self.e.pressure_debt(cid)["change"], 1)
++
++    def test_25_renamed_bundles_do_not_supply_distinct_trials(self):
++        plan = copy.deepcopy(support.PRESSURE_PLAN)
++        for cell in plan["cells"].values():
++            cell["min_trials"] = 2
++        self.new_run(plan)
++        cid = self.candidate()
++        self.e.evaluate(cid, self.wid)
++        alias = self.add_case("renamed", mechanism="anchor")
++        self.e.evaluate(cid, alias)
++        self.assertEqual(self.e.pressure_debt(cid), {"scale": 1, "change": 1, "joint": 1})
++        different = self.add_case("independent", trial_basis="different physical contrast")
++        self.e.evaluate(cid, different)
++        self.assertEqual(self.e.pressure_debt(cid), {})
++
++    def test_26_same_trial_id_cannot_cover_multiple_cells(self):
++        self.set_config(pressure={"trials": [self.trial(k) for k in ("scale", "change", "joint")]})
++        cid = self.candidate()
++        self.e.evaluate(cid, self.wid)
++        self.assertEqual(sum(self.e.pressure_debt(cid).values()), 2)
++
++    def test_27_candidate_changes_cannot_inherit_old_pressure(self):
++        old = self.candidate()
++        self.e.evaluate(old, self.wid)
++        new = self.candidate(name="changed.py", operator="*")
++        self.e.s["measurements"][new + ":" + self.wid] = copy.deepcopy(
++            self.e.s["measurements"][old + ":" + self.wid])
++        self.assertEqual(self.e.pressure_debt(new), {"scale": 1, "change": 1, "joint": 1})
++
++    def test_28_all_identity_bindings_are_required(self):
++        cid = self.candidate()
++        for field in ("candidate", "policy", "workload", "nonce"):
++            with self.subTest(field=field):
++                self.set_config(pressure={field: "wrong-binding"})
++                self.e.evaluate(cid, self.wid)
++                self.assertEqual(self.e.pressure_debt(cid), {"scale": 1, "change": 1, "joint": 1})
++
++    def test_29_replay_must_refresh_attestation_nonce(self):
++        cid = self.candidate()
++        row = self.e.evaluate(cid, self.wid)
++        self.set_config(pressure={"nonce": row["nonce"]})
++        r = self.e.release_check(cid)
++        self.assertEqual(r["status"], "BLOCKED")
++        self.assertTrue(r["pressure_debt"])
++        ops = [x["detail"]["op"] for x in self.e.s["history"] if x["event"] == "dispatch"]
++        self.assertNotIn("check_release", ops)
++
++    def test_30_malformed_trials_and_missing_evidence_do_not_count(self):
++        cid = self.candidate()
++        bad = self.trial("scale")
++        bad["evidence"] = ""
++        bad_id = self.trial("change")
++        bad_id["trial"] = "not-a-canonical-id"
++        bad_bool = self.trial("joint")
++        bad_bool["evidence"] = True
++        self.set_config(pressure={"trials": [None, [], 4, {"cell": []}, bad, bad_id, bad_bool]})
++        self.e.evaluate(cid, self.wid)
++        self.assertEqual(self.e.pressure_debt(cid), {"scale": 1, "change": 1, "joint": 1})
++
++    def test_31_absent_policy_fails_closed_without_burning_worker_jobs(self):
++        self.new_run(None)
++        cid = self.candidate()
++        self.e.evaluate(cid, self.wid)
++        self.assertEqual(self.e.release_check(cid)["status"], "BLOCKED_PRESSURE")
++        self.assertEqual(self.e.next()["status"], "BLOCKED_CONFIG")
++        self.assertEqual(self.e.s["turns"], 0)
++
++    def test_32_invalid_minimums_fail_closed(self):
++        for value in (0, -1, True, "2"):
++            with self.subTest(value=value):
++                plan = copy.deepcopy(support.PRESSURE_PLAN)
++                plan["cells"]["scale"]["min_trials"] = value
++                self.new_run(plan)
++                cid = self.candidate()
++                self.assertEqual(self.e.pressure_debt(cid), {"PRESSURE_POLICY_REQUIRED": 1})
++
++    def test_33_missing_pressure_forces_workload_job_and_blocks_distraction(self):
++        self.set_config(pressure=False)
++        cid = self.candidate()
++        self.e.evaluate(cid, self.wid)
++        job = self.e.next()
++        self.assertEqual(job["kind"], "workload")
++        self.assertEqual(job["pressure_candidate"], cid)
++        self.assertEqual(job["pressure_debt"], {"scale": 1, "change": 1, "joint": 1})
++        result = self.e.submit(self.response(job, [self.proposal(name="distraction.py", operator="*")]))
++        self.assertIn("executable workload", result[0]["rejected"])
++
++    def test_34_same_mechanism_fast_probe_is_admitted_for_missing_pressure(self):
++        self.set_config(pressure=False)
++        cid = self.candidate()
++        self.e.evaluate(cid, self.wid)
++        wid = self.add_case("extent_probe", mechanism="anchor", seconds=.001,
++                            pressure_cells=["scale"], trial_basis="new extent")
++        self.assertIn(wid, self.e.s["workloads"])
++        self.assertLess(self.e.s["workloads"][wid]["regret"], 0)
++
++    def test_35_inactive_pressure_bundle_is_not_starved_by_active_cap(self):
++        self.new_run(copy.deepcopy(support.PRESSURE_PLAN), active=1)
++        self.set_config(pressure=False)
++        cid = self.candidate()
++        self.e.evaluate(cid, self.wid)
++        wid = self.add_case("pressure_bundle", trial_basis="independent suite")
++        self.assertFalse(self.e.s["workloads"][wid]["active"])
++        self.set_config()
++        self.e.next()
++        self.assertIn(cid + ":" + wid, self.e.s["measurements"])
++        self.assertEqual(self.e.pressure_debt(cid), {})
++
++    def test_36_budget_stop_does_not_discharge_pressure(self):
++        self.set_config(pressure=False)
++        cid = self.candidate()
++        self.e.evaluate(cid, self.wid)
++        self.e.limits["worker_turns"] = self.e.s["turns"]
++        result = self.e.next()
++        self.assertEqual(result["status"], "QUIESCENT")
++        self.assertEqual(result["release_status"], "NOT_VALIDATED")
++        self.assertEqual(self.e.release_check(cid)["status"], "BLOCKED_PRESSURE")
++
++    def test_37_failed_retry_persists_invalidation(self):
++        cid = self.candidate()
++        self.e.evaluate(cid, self.wid)
++        self.set_config(adapter_fail=True)
++        with self.assertRaisesRegex(RuntimeError, "adapter failed"):
++            self.e.evaluate(cid, self.wid)
++        restored = Engine(self.e.root)
++        self.assertNotIn(cid + ":" + self.wid, restored.s["measurements"])
++        self.assertTrue(restored.pressure_debt(cid))
++        self.assertNotIn(cid, restored.s["frontier"])
++
++    def test_38_predispatch_failure_cannot_resurrect_old_coverage(self):
++        cid = self.candidate()
++        self.e.evaluate(cid, self.wid)
++        self.e.s["paused"] = True
++        with self.assertRaisesRegex(RuntimeError, "paused"):
++            self.e.evaluate(cid, self.wid)
++        restored = Engine(self.e.root)
++        self.assertTrue(restored.pressure_debt(cid))
++        self.assertNotIn(cid, restored.s["frontier"])
++
++    def test_39_incorrect_measurement_does_not_count(self):
++        cid = self.candidate()
++        self.e.evaluate(cid, self.wid)
++        self.set_config(evaluate={"correct": False})
++        self.e.evaluate(cid, self.wid)
++        self.assertTrue(self.e.pressure_debt(cid))
++        self.assertEqual(self.e.release_check(cid)["status"], "BLOCKED_PRESSURE")
++
++    def test_40_new_evidence_revokes_pending_pressure_job(self):
++        self.set_config(pressure=False)
++        cid = self.candidate()
++        self.e.evaluate(cid, self.wid)
++        job = self.e.next()
++        self.e.evaluate(cid, self.wid)
++        with self.assertRaisesRegex(ValueError, "stale"):
++            self.e.submit(self.response(job, []))
++
++    def test_41_single_bundle_contract_rejects_multiple_workload_proposals(self):
++        self.set_config(pressure=False)
++        cid = self.candidate()
++        self.e.evaluate(cid, self.wid)
++        job = self.e.next()
++        f = self.artifact("bundle.json", '{"mechanism":"suite"}')
++        proposal = {"kind": "workload", "files": [f], "description": "suite"}
++        with self.assertRaisesRegex(ValueError, "one workload bundle"):
++            self.e.submit(self.response(job, [proposal, proposal]))
++
++    def test_42_coverage_does_not_require_a_slowdown_or_internal_rebuild(self):
++        self.set_config(evaluate={"seconds": .0001, "profile": {"rebuild_count": 0}})
++        cid = self.candidate()
++        self.e.evaluate(cid, self.wid)
++        self.assertEqual(self.e.pressure_debt(cid), {})
++        self.assertEqual(self.e.release_check(cid)["status"], "DEVELOPMENT_GATES_PASS")
++
++
++if __name__ == "__main__":
++    unittest.main(verbosity=2)
++

@@ -1,0 +1,42 @@
+{
+  "node3_core.py": {
+    "bytes": 33323,
+    "sha256": "fc097dd449cd9141e55e00b918b42f377f57b21b59e6b5c84b1e34e4ef9d4eb4"
+  },
+  "fixture_adapter.py": {
+    "bytes": 4550,
+    "sha256": "2bcd1f1faed4668c3f070c76fcfd521c6d5e8b134812bec9223572aa61f49a79"
+  },
+  "test_node3_core.py": {
+    "bytes": 12747,
+    "sha256": "388df38cd556b89d3d720c7811328d367bae4b6d7cff06ddd8c7ad1f28b9f256"
+  },
+  "test_pressure_gate.py": {
+    "bytes": 11638,
+    "sha256": "0c2939f305f7bbbde9845397082b75fba4ae397dec397f8bfd3f46652604fa5d"
+  },
+  "node3_pressure.patch": {
+    "bytes": 23371,
+    "sha256": "6ae9f82457bb003d7b80d805dac8cfc67c5b38e91b250503b7f21c8745380813"
+  },
+  "pressure_policy.example.json": {
+    "bytes": 602,
+    "sha256": "c4f8e050fe0c27643e85d3db36ed72dcad3021d6879eab2fdfad91dc6cc177ec"
+  },
+  "Node3_Pressure_Patch_Report.md": {
+    "bytes": 19743,
+    "sha256": "bcf1f7b05c735118bbe4b95be7b2662ba38c4c07be6586ba660502c88adafb14"
+  },
+  "README_PRESSURE.md": {
+    "bytes": 1587,
+    "sha256": "e034902a4b56a4560646a0fd4139b380aed34d913b2bde4b8485d5d3627a85ec"
+  },
+  "pressure_verification.json": {
+    "bytes": 821,
+    "sha256": "6e68d8249b171f0c4216a52104d67be198602226997bb497d5463505cf7305e8"
+  },
+  "pressure_test_results.txt": {
+    "bytes": 6004,
+    "sha256": "75f61ea0e516ae66ab2a608f6e6d50ced87c78ccadf43b1a6e4c5e3fa9acd786"
+  }
+}
