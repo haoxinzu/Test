@@ -31,14 +31,11 @@ def encode(x):
     return json.dumps(x, sort_keys=True, separators=(",", ":"),
                       ensure_ascii=True, allow_nan=False).encode()
 
-
 def digest(x):
     return hashlib.sha256(x if isinstance(x, bytes) else encode(x)).hexdigest()
 
-
 def identity(files):
     return [{k: f[k] for k in ("name", "sha256")} for f in files]
-
 
 def load(path):
     def unique(pairs):
@@ -53,7 +50,6 @@ def load(path):
         raise ValueError("JSON input too large")
     return json.loads(raw, object_pairs_hook=unique,
                       parse_constant=lambda _: (_ for _ in ()).throw(ValueError("nonfinite")))
-
 
 def positive(x):
     if isinstance(x, bool) or not isinstance(x, (int, float)) or not math.isfinite(x) or x <= 0:
@@ -76,6 +72,10 @@ class Engine:
         if digest(self.task) != self.s["task_digest"]:
             raise ValueError("task changed: start a new frozen run")
         self.limits = dict(DEFAULTS, **self.task.get("limits", {}))
+        self.exclusion_policy = self.task.get("exclusion_policy", "binding")
+        if self.exclusion_policy not in ("binding", "advisory"):
+            raise ValueError("exclusion_policy must be binding or advisory")
+        self.binding_exclusions = self.exclusion_policy == "binding"
 
     @classmethod
     def init(cls, task_file, root):
@@ -83,6 +83,8 @@ class Engine:
         if root.exists():
             raise ValueError("run already exists")
         task = load(task_file)
+        if task.get("exclusion_policy", "binding") not in ("binding", "advisory"):
+            raise ValueError("exclusion_policy must be binding or advisory")
         if not task.get("adapter_argv") or not isinstance(task["adapter_argv"], list):
             raise ValueError("trusted adapter_argv required")
         positive(task["target_speedup"])
@@ -215,12 +217,12 @@ class Engine:
             ck, witness = "unconfirmed", {}
         changed = list(witness) if parent is None else [k for k in witness
             if witness[k] != self.s["candidates"][parent]["witness"].get(k)]
-        exit_needed = parent is not None and self.s["candidates"][parent]["class_key"] in (
+        exit_needed = self.binding_exclusions and parent is not None and self.s["candidates"][parent]["class_key"] in (
             set(self.s["exclusions"]) | set(self.s["quarantine"]))
         if exit_needed and (ck == self.s["candidates"][parent]["class_key"]
                             or len(changed) < self.limits["min_changed_axes"]):
             raise ValueError("paradigm exit requires adapter-witnessed structural change")
-        if ck in set(self.s["exclusions"]) | set(self.s["quarantine"]):
+        if self.binding_exclusions and ck in set(self.s["exclusions"]) | set(self.s["quarantine"]):
             raise ValueError("class excluded or empirically quarantined for this task")
         discharged = {x["commitment"] for x in d.get("discharges", []) if confirmed
             and x.get("scope") == bound.get("scope") and x.get("checker_receipt") and x.get("satisfied") is True}
@@ -321,7 +323,7 @@ class Engine:
             rows = [self.s["measurements"].get(cid + ":" + w) for w in active]
             if not rows or any(r is None or not r["correct"] for r in rows):
                 continue
-            if c["class_key"] in self.s["exclusions"]:
+            if self.binding_exclusions and c["class_key"] in self.s["exclusions"]:
                 continue
             score = (min(r["reference_seconds"] / r["seconds"] for r in rows),
                      max(r["peak_bytes"] for r in rows))
@@ -413,7 +415,7 @@ class Engine:
                     self.evaluate(cid, wid)
         kinds = ["candidate", "candidate", "workload", "candidate", "primitive"]
         kind = kinds[self.s["turns"] % len(kinds)] if self.s["frontier"] else "candidate"
-        blocked = set(self.s["exclusions"]) | set(self.s["quarantine"])
+        blocked = (set(self.s["exclusions"]) | set(self.s["quarantine"])) if self.binding_exclusions else set()
         escaped = {self.s["candidates"][c["parent"]]["class_key"]
                    for cid, c in self.s["candidates"].items() if c["parent"]
                    and cid in self.s["scores"] and c["class_key"] not in blocked
@@ -468,7 +470,7 @@ class Engine:
             try:
                 if job.get("pressure_candidate") and proposal.get("kind") != "workload":
                     raise ValueError("pressure debt requires an executable workload proposal")
-                if job.get("escape_parent") and (proposal.get("kind") != "candidate"
+                if self.binding_exclusions and job.get("escape_parent") and (proposal.get("kind") != "candidate"
                         or proposal.get("parent") != job["escape_parent"]):
                     raise ValueError("frozen escape job requires its comparison parent; source reuse is optional")
                 op = {"candidate": self.candidate, "workload": self.add_workload,
@@ -545,7 +547,8 @@ class Engine:
             passed = aggregate.get("pass") is True and aggregate.get("policy_digest") == digest(policy)
         else:
             passed = False
-        passed = passed and self.s["candidates"][cid]["class_key"] not in self.s["exclusions"]
+        passed = passed and (not self.binding_exclusions or
+                            self.s["candidates"][cid]["class_key"] not in self.s["exclusions"])
         return {"status": "DEVELOPMENT_GATES_PASS" if passed else "BLOCKED",
                 "replayed_all_known_workloads": len(rows), "aggregate": aggregate, "pressure_debt": self.pressure_debt(cid),
                 "held_out_external_grade": "NOT_RUN"}
