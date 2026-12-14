@@ -30,10 +30,20 @@ def local_git(directory, source, starting):
     index = directory / "evaluator.git"
 
     def git(*args, input_bytes=None):
-        return subprocess.run(["git", f"--git-dir={index}", f"--work-tree={source}",
-                    "-c", "core.hooksPath=/dev/null", "-c", "user.name=Stage 2",
-                    "-c", "user.email=stage2@localhost", *args],
-                   cwd=source, input=input_bytes, timeout=20, check=True, stdout=subprocess.PIPE).stdout
+        argv = ["git", f"--git-dir={index}", f"--work-tree={source}",
+                "-c", "core.hooksPath=/dev/null", "-c", "user.name=Stage 2",
+                "-c", "user.email=stage2@localhost", *args]
+        lock = index / "index.lock"
+        staging = args == ("add", "-A") and not lock.exists()
+        try:
+            return subprocess.run(argv, cwd=source, input=input_bytes, timeout=20,
+                                  check=True, stdout=subprocess.PIPE).stdout
+        except (TimeoutError, subprocess.TimeoutExpired):
+            # This private index has one writer. subprocess.run has reaped
+            # the interrupted Git child, so its lock cannot block cleanup.
+            if staging:
+                lock.unlink(missing_ok=True)
+            raise
 
     git("init", "--quiet")
     git("apply", "-R", "-", input_bytes=starting.read_bytes())
@@ -163,8 +173,12 @@ class Handoff:
         if key == self.start or key in self.records:
             return key
         path = self.path(key)
-        path.parent.mkdir()
-        path.write_bytes(patch)
+        # The work alarm can interrupt a capture. A cleanup retry must be
+        # able to finish the same immutable snapshot without a partial diff.
+        path.parent.mkdir(exist_ok=True)
+        tmp = path.with_suffix(".tmp")
+        tmp.write_bytes(patch)
+        tmp.replace(path)
         prediction = {"hypothesis": action.get("hypothesis", "")[:2500] or
                       "Check candidate correctness and public workload cost",
                       "witness": {k: action.get(k) for k in ("axis", "module", "attribute", "min_calls")}}
@@ -227,9 +241,9 @@ class Handoff:
         self.selected = self.start
         return None
 
-    def close(self):
+    def close(self, disposition="PENDING_BUDGET_LIMITED"):
         for key in self.pending:
-            self.records[key]["status"] = "PENDING_BUDGET_LIMITED"
+            self.records[key]["status"] = disposition
         self.pending.clear()
         self.save()
 

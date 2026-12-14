@@ -115,17 +115,39 @@ def checked_indices(indices, count):
     return indices
 
 
+def paired_metrics(candidate, checkpoint, target_speedup):
+    """Inputs share a timing unit and a host. Equality meets the target."""
+    for value in (candidate, checkpoint, target_speedup):
+        if type(value) not in (float, int) or not math.isfinite(value) or value <= 0:
+            raise ValueError("expected positive finite timings and target speedup")
+    speedup = checkpoint / candidate
+    return {"candidate_ms": candidate * 1000, "checkpoint_ms": checkpoint * 1000,
+            "speedup": speedup, "target_speedup": target_speedup,
+            "meets_target": speedup >= target_speedup or math.isclose(speedup, target_speedup, rel_tol=1e-12)}
+
+
+def check_release(payload):
+    rows = payload["measurements"]
+    passed = bool(rows) and all(
+        r["correct"] and paired_metrics(r["seconds"], r["reference_seconds"],
+                                        OPERATOR["target_speedup"])["meets_target"]
+        for r in rows.values())
+    return {"pass": passed, "policy_digest": digest(payload["policy"])}
+
+
 def validate_workload(payload):
     indices = contrast_indices(payload["files"])
-    result = {"valid": True, "reference_seconds": CFG["target_seconds"],
+    # The controller accepts one reference for a whole frontier. Normalize
+    # each contrast to its own co-measured checkpoint before comparing.
+    result = {"valid": True, "reference_seconds": 1.0,
               "mechanism": digest(indices), "candidate_seconds": {}}
     rows = read("state.json")["measurements"]
     for cid in payload["candidate_ids"]:
-        timings = next((r["profile"].get("contrast_seconds") for key, r in rows.items()
+        timings = next((r["profile"].get("contrast_pairs") for key, r in rows.items()
                         if key.startswith(cid + ":") and r["correct"]), None)
         if timings is None:
             return {"valid": False}
-        result["candidate_seconds"][cid] = max(timings[i] for i in indices)
+        result["candidate_seconds"][cid] = max(1 / timings[i]["speedup"] for i in indices)
     return result
 
 
@@ -139,36 +161,63 @@ def evaluate(payload, nonce):
     indices = contrast_indices(payload["workload"])
     files = payload["candidate"]
     oracle = read(STAGE / "control/public_oracle.json")
+    target = OPERATOR["target_speedup"]
+    full = indices == list(range(len(CASES)))
+    spec = witness_spec(payload["prediction"])
+    checkpoint = [{"name": "candidate.diff", "path": str(START)}]
+    if hashlib.sha256(START.read_bytes()).hexdigest() != CFG["starting_diff_sha256"]:
+        raise ValueError("checkpoint identity changed")
     with execute(files) as live:
         tests = probe(live, "test", max_s=25)
         if tests != {"passed": 153, "required": 153, "exit_code": 0}:
             return {"correct": False, "profile": {"public_tests": tests}}
-        rows = probe(live, "suite --samples 8")
-        if len(rows) != len(oracle) or any(a["case"] != b["case"] or not equals(a["values"], b["values"])
-                                          for a, b in zip(rows, oracle)):
-            return {"correct": False, "profile": {"public_tests": tests, "contrasts_unchanged": False}}
-        timing = probe(live, "bench --samples 48 --score-last 32")
+        # Two isolated trees, same pinned host CPUs, adjacent serial probes.
+        with execute(checkpoint) as reference:
+            rows = probe(live, "suite --samples 8")
+            controls = probe(reference, "suite --samples 8")
+            for observations in (controls, rows):
+                if len(observations) != len(oracle) or any(
+                        a["case"] != b["case"] or not equals(a["values"], b["values"])
+                        for a, b in zip(observations, oracle)):
+                    if observations is controls:
+                        raise ValueError("checkpoint failed public contrasts")
+                    return {"correct": False, "profile": {"public_tests": tests, "contrasts_unchanged": False}}
+            bench = "bench --samples 48 --score-last 32"
+            control = probe(reference, bench)
+            timing = probe(live, bench)
+            # Inspection establishes membership. Remeasure witness cost here
+            # so an earlier inspection cannot set this block's floor.
+            trace = (probe(live, "trace", payload=spec)
+                     if full and spec and payload["class_key"].startswith("executed:") else None)
         telemetry = probe(live, "profile")
-        memory = live.command("cat /sys/fs/cgroup/memory.peak", min(2, time_left(2))).stdout
-    timings = [r["mean"] for r in rows]
+        memory = live.command("cat /sys/fs/cgroup/memory.peak", time_left(2)).stdout
+    pairs = [paired_metrics(a["mean"], b["mean"], target) for a, b in zip(rows, controls)]
+    public = paired_metrics(timing["mean"], control["mean"], target)
+    if full:
+        seconds, reference_seconds = timing["mean"], control["mean"]
+    else:
+        worst = min(indices, key=lambda i: pairs[i]["speedup"])
+        seconds, reference_seconds = rows[worst]["mean"], controls[worst]["mean"]
     artifact_id = artifact(files)
-    result = {"correct": True, "seconds": timing["mean"] if indices == list(range(len(CASES)))
-              else max(timings[i] for i in indices), "reference_seconds": CFG["target_seconds"],
-              "peak_bytes": int(memory), "profile": {"public_tests": tests, "public_timing": timing,
-                                                     "contrast_seconds": timings, "calls": telemetry["profile"][:12]},
+    profile = {"public_tests": tests, "public_timing": timing, "checkpoint_timing": control,
+               "public_pair": public, "contrast_pairs": pairs, "calls": telemetry["profile"][:12],
+               "scored_pair": paired_metrics(seconds, reference_seconds, target)}
+    result = {"correct": True, "seconds": seconds, "reference_seconds": reference_seconds,
+              "peak_bytes": int(memory), "profile": profile,
               "pressure": {"candidate": artifact_id, "workload": artifact(payload["workload"]),
                            "policy": digest(payload["pressure_policy"]), "nonce": nonce,
                            "trials": [{"cell": CASES[i]["cell"], "trial": digest(CASES[i]), "satisfied": True,
                                        "evidence": digest([rows[i], oracle[i]])} for i in indices]}}
-    spec = witness_spec(payload["prediction"])
-    if spec and payload["class_key"].startswith("executed:"):
-        trace_file = Path("traces") / (digest([artifact_id, spec]) + ".json")
-        if trace_file.is_file():
-            # A discounted call cost is empirical, and only applies in the full public scope.
-            lower = min(min(row["witness"]["seconds"] for row in read(trace_file)) * 0.5, timing["mean"] * 0.8)
-            if lower > CFG["target_seconds"] and indices == list(range(len(CASES))):
+    if trace and min(row["witness"]["calls"] for row in trace) >= spec["min_calls"]:
+        lower = min(min(row["witness"]["seconds"] for row in trace) * 0.5, seconds * 0.8)
+        if lower > 0:
+            floor = paired_metrics(lower, reference_seconds, target)
+            profile["empirical_floor"] = {"lower_ms": lower * 1000, "max_speedup": floor["speedup"],
+                                          "target_speedup": target, "blocks_target": not floor["meets_target"]}
+            if not floor["meets_target"]:
+                # The unchanged controller divides this reference by target_speedup once.
                 result["floor"] = {"kind": "empirical", "lower_seconds": lower,
-                                   "reference_upper_seconds": CFG["target_seconds"],
+                                   "reference_upper_seconds": reference_seconds,
                                    "assumptions": [payload["prediction"]["hypothesis"], "public workload and call-count scope"],
                                    "escape_clauses": [[spec["axis"]]], "commitment_axes": {"witness": spec}}
     return result
@@ -187,8 +236,7 @@ def main():
     elif op == "evaluate":
         result = evaluate(payload, req["nonce"])
     elif op == "check_release":
-        result = {"pass": all(r["correct"] and r["seconds"] <= CFG["target_seconds"] for r in payload["measurements"].values()),
-                  "policy_digest": digest(payload["policy"])}
+        result = check_release(payload)
     elif op == "reassess_quarantine":
         result = {"revoke": False}
     elif op == "validate_primitive":
@@ -202,7 +250,7 @@ def main():
 if __name__ == "__main__":
     # Resolve only trusted host inputs, never the worker's working tree.
     sys.path.insert(0, str(Path(sys.argv[1]).resolve() / "stage2_astropy"))
-    from runtime import (POLICY, PUBLIC, STAGE, checkout, container, native_build, read,
+    from runtime import (POLICY, PUBLIC, STAGE, START, checkout, container, native_build, read,
                          rebuild_required, restore_tests, write)
     CFG = read(POLICY)
     OPERATOR = read("task.json")

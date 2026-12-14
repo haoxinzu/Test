@@ -16,6 +16,7 @@ import time
 import uuid
 
 from stage2 import run_pilot as common
+from adapters.astropy_generic_adapter import paired_metrics
 
 # Import the sealed host runtime, never the original experiment driver.
 REPO = Path(__file__).resolve().parents[1]
@@ -40,14 +41,15 @@ NODE_SCHEMA = {
 
 ROOT, STAGE, CHECKPOINT, PUBLIC, START = env.ROOT, env.STAGE, env.CHECKPOINT, env.PUBLIC, env.START
 CFG = env.read(env.POLICY)
-OUTPUT = REPO / "astropy_handoff_runs"
+OUTPUT = REPO / "astropy_relative_runs"
 CONTROL = OUTPUT / "control"
 EVIDENCE = STAGE / "control"
 SEAL = CONTROL / "seal.json"
 ADAPTER = REPO / "adapters/astropy_generic_adapter.py"
 RESULTS = OUTPUT / "results"
 CORE = REPO / "node3/node3_core.py"
-TARGET = CFG["target_seconds"]
+# The manifest pins the speedup required from the starting checkpoint.
+TARGET_SPEEDUP = env.read(CHECKPOINT / "checkpoint.json")["ratio_to_target"]
 CASE_COUNT = len(env.read(PUBLIC / "pressure_cases.json"))
 
 
@@ -81,13 +83,14 @@ def manifest():
         elif path.is_symlink() or env.sha(path) != identity["sha256"] or path.stat().st_mode & 0o777 != identity["mode"]:
             raise ValueError(f"checkpoint file changed: {item}")
     smoke = env.read(EVIDENCE / "runtime_verification.json")
-    if (smoke["tests"] != 153 or smoke["checkpoint_seconds"] <= TARGET or smoke["reference_unit"] != "10 calls"
+    if (smoke["tests"] != 153 or TARGET_SPEEDUP <= 1 or smoke["reference_unit"] != "10 calls"
             or not smoke["exact_source_reconstruction_verified"] or smoke["pressure_attestations"] != 4):
-        raise ValueError("checkpoint runtime is unverified or already meets the scalar")
+        raise ValueError("invalid checkpoint runtime or speedup contract")
     files = [ADAPTER, env.POLICY, CORE, Path(__file__), STAGE / "runtime.py", ROOT / "stage2/runtime.py",
              Path(common.__file__), ROOT / "stage1/vanilla_session.py",
              EVIDENCE / "public_oracle.json", EVIDENCE / "runtime_verification.json"]
-    return {"files": {str(p.resolve()): env.sha(p) for p in files},
+    return {"target_speedup": TARGET_SPEEDUP,
+            "files": {str(p.resolve()): env.sha(p) for p in files},
             "trees": {str(p.relative_to(ROOT)): common.tree_hash(p) for p in (
                 PUBLIC, STAGE / "tools", env.BASE, STAGE / "seed/native", STAGE / "seed/wheels")}}
 
@@ -98,7 +101,8 @@ def prompt():
     profile = [[Path(file).name, name, nc, tt, ct] for (file, _, name), (_, nc, tt, ct, _) in top]
     return (
         "Continue optimizing the frozen working copy at /testbed and preserve its public behavior. "
-        f"The scalar objective is {TARGET * 1000:.12g} ms per reported timing unit. "
+        f"The objective is at least {TARGET_SPEEDUP:.15g}x speedup over the paired starting checkpoint. "
+        "Historical absolute timings in the transcript are for context only. "
         "The public workload defines the number of calls per unit. Development timing and the final "
         "grader measure fresh fork-isolated calls. Use python /pilot/probe.py bench, profile, suite, "
         "or test in the offline container. The worker can freely inspect or edit its source. "
@@ -124,9 +128,9 @@ def engine_start(directory, namespace, mode, deadline):
                          "adapter_files": [{"path": path, "sha256": digest}
                                            for path, digest in env.read(SEAL)["files"].items()],
                          "runtime_namespace": namespace, "work_deadline_monotonic": deadline,
-                         "target_speedup": 1.0, "limits": {"worker_turns": CFG["model_calls"],
+                         "target_speedup": TARGET_SPEEDUP, "limits": {"worker_turns": CFG["model_calls"],
                              "wall_seconds": max(1, deadline - time.monotonic()), "adapter_timeout": 90},
-                         "public_contract": {"task": CFG["instance_id"], "target_seconds": TARGET},
+                         "public_contract": {"task": CFG["instance_id"], "target_speedup": TARGET_SPEEDUP},
                          "release_policy": {"pressure": CFG["pressure"]},
                          "initial_workloads": [{"kind": "workload", "description": "Frozen public contrasts",
                                                 "files": common.pinned(workload)}]})
@@ -170,7 +174,7 @@ def validate_vanilla(directory, namespace, handoff, path, row):
     workspace = directory / "controller"
     workspace.mkdir(exist_ok=True)
     env.write(workspace / "task.json", {"runtime_namespace": namespace,
-                                        "work_deadline_monotonic": handoff.deadline})
+                                        "work_deadline_monotonic": handoff.deadline, "target_speedup": TARGET_SPEEDUP})
     suite = workspace / "workload.json"
     env.write(suite, {"indices": list(range(CASE_COUNT))})
 
@@ -189,6 +193,14 @@ def validate_vanilla(directory, namespace, handoff, path, row):
             or receipt["result"]["correct"] is not True):
         raise ValueError("public validation failed")
     return True
+
+
+def timeout_status(phase, now, work_deadline, wall_deadline):
+    if now >= wall_deadline:
+        return "WALL_CAP"
+    if now >= work_deadline:
+        return "WORK_DEADLINE"
+    return {"model": "SYNTHESIS_TIMEOUT", "command": "COMMAND_TIMEOUT"}.get(phase, "TURN_TIMEOUT")
 
 
 def trial(run_id, request):
@@ -212,7 +224,10 @@ def trial(run_id, request):
     error = None
     with env.container(namespace, source, namespace=namespace) as live:
         began, initial_cpu = time.monotonic(), cpu_children()
-        work_deadline = began + CFG["wall_seconds"] - CFG["cleanup_reserve_seconds"]
+        wall_deadline = began + CFG["wall_seconds"]
+        work_deadline = wall_deadline - CFG["cleanup_reserve_seconds"]
+        phase = "setup"
+        entry = None
         handoff = common.Handoff(directory, selected, work_deadline, clock=time.monotonic)
 
         def validate(path, row):
@@ -228,6 +243,8 @@ def trial(run_id, request):
                     if handoff.synthesis_seconds() < 2:
                         status = "VALIDATION_RESERVE"
                         break
+                    entry = None
+                    phase = "job"
                     job = {}
                     if controller:
                         with paused(namespace):
@@ -250,25 +267,37 @@ def trial(run_id, request):
                         status = "VALIDATION_RESERVE"
                         break
                     calls += 1
+                    entry = {"iteration": iteration}
+                    history.append(entry)
+                    action = {}
+                    phase = "model"
                     try:
                         action, tokens = model_action(runner, message, directory, iteration, remaining - 0.5)
                     except subprocess.TimeoutExpired:
-                        status = "SYNTHESIS_TIMEOUT"
+                        status = timeout_status(phase, time.monotonic(), work_deadline, wall_deadline)
+                        entry.update(timeout=status, timeout_phase=phase)
+                        # No response to submit. Still record the tree and use
+                        # the validation reserve for edits from prior turns.
+                        phase = "capture"
+                        with paused(namespace):
+                            entry["source_sha256"] = handoff.capture(git, job, action, parent)
                         break
                     usage.append(tokens)
-                    entry = {"iteration": iteration, "command": action["command"]}
-                    history.append(entry)
+                    entry["command"] = action["command"]
                     remaining = handoff.synthesis_seconds()
                     if action["command"] and remaining > 1.4:
-                        try:
-                            output = live.command(action["command"], remaining - 0.8)
-                        except subprocess.TimeoutExpired:
-                            entry["command_timeout"] = True
-                        else:
-                            (directory / f"tool-{iteration:02d}.log").write_bytes(output.stdout)
-                            entry.update(code=output.returncode, output=output.stdout[-10000:].decode(errors="replace"))
+                        phase = "command"
+                        output = live.command(action["command"], remaining - 0.8)
+                        (directory / f"tool-{iteration:02d}.log").write_bytes(output.stdout)
+                        entry.update(code=output.returncode, output=output.stdout[-10000:].decode(errors="replace"))
+                        if output.returncode == 124:
+                            # GNU timeout inside the worker container.
+                            raise subprocess.TimeoutExpired("worker command", remaining - 0.8)
+                    phase = "pause"
                     with paused(namespace):
+                        phase = "capture"
                         handoff.after_turn(git, job, action, parent, entry, controller, proposal, tokens, CASE_COUNT)
+                        phase = "validation"
                         # Flush before Engine.next fills in changed workload coverage.
                         new_workload = any("accepted" in feedback for feedback in entry.get("controller_feedback", []))
                         if new_workload:
@@ -286,17 +315,33 @@ def trial(run_id, request):
                         status = "SUBMITTED"
                         break
                 if handoff.pending:
+                    phase = "validation"
                     with paused(namespace):
-                        status = handoff.validate(validate, final=True)
-        except (common.Deadline, subprocess.TimeoutExpired):
-            status = "WALL_CAP"
+                        disposition = handoff.validate(validate, final=True)
+                        if entry is not None:
+                            entry["validation"] = disposition
+                        if status != "SYNTHESIS_TIMEOUT":
+                            status = disposition
+        except (TimeoutError, subprocess.TimeoutExpired):
+            status = timeout_status(phase, time.monotonic(), work_deadline, wall_deadline)
+            if entry is not None:
+                entry.update(timeout=status, timeout_phase=phase)
         except RuntimeError as exc:
-            if work_deadline - time.monotonic() <= 4:
-                status = "WALL_CAP"
-            else:
-                error, status = str(exc), "BLOCKED"
+            error, status = str(exc), "BLOCKED"
         finally:
-            ids = env.stop_work(namespace, work_deadline + CFG["cleanup_reserve_seconds"])
+            # Outside the work alarm. If pause, the command, or Git timed
+            # out, freeze the worker before taking the missing snapshot.
+            try:
+                try:
+                    ids = env.stop_work(namespace, wall_deadline)
+                except (TimeoutError, subprocess.TimeoutExpired):
+                    # A delayed Docker pause may already have taken effect.
+                    # Re-list the namespace and retry before reading the tree.
+                    ids = env.stop_work(namespace, wall_deadline)
+            finally:
+                if entry is not None and "source_sha256" not in entry:
+                    entry["source_sha256"] = handoff.capture(git, job, action, parent)
+                    entry["capture_during_cleanup"] = True
             if controller:
                 handoff.reconcile(controller)
                 for row in handoff.records.values():
@@ -308,7 +353,10 @@ def trial(run_id, request):
                     best = max(scores, key=lambda cid: scores[cid]["worst_speedup"])
                     if best not in common.eligible(controller):
                         effects.append("quarantine changed artifact selection")
-            handoff.close()
+            if status in ("COMMAND_TIMEOUT", "TURN_TIMEOUT", "SYNTHESIS_TIMEOUT"):
+                handoff.close("PENDING_" + status)
+            else:
+                handoff.close()
             if handoff.selected != handoff.start:
                 selected = handoff.path(handoff.selected).read_bytes()
                 if hashlib.sha256(selected).hexdigest() != handoff.selected:
@@ -378,6 +426,7 @@ def grade(run_id, checkpoint, starting_profile):
                                       "workload_error": str(error)}
                     env.write(directory / "grade.json", result)
                     return result
+            pair.update(paired_metrics(pair["candidate"], pair["checkpoint"], TARGET_SPEEDUP))
             pairs.append(pair)
             env.write(timing_path, pairs)
             log("TIMING_PAIR", run_id=run_id, index=i + 1, warmup=pair["warmup"])
@@ -385,12 +434,15 @@ def grade(run_id, checkpoint, starting_profile):
     measured = pairs[schedule["warmup_pairs"]:]
     stats = common.interval([p["candidate"] * 1000 for p in measured])
     paired = common.interval([(p["candidate"] - p["checkpoint"]) * 1000 for p in measured])
+    checkpoint_mean = common.interval([p["checkpoint"] * 1000 for p in measured])["mean"]
+    comparison = paired_metrics(stats["mean"] / 1000, checkpoint_mean / 1000, TARGET_SPEEDUP)
     result = prior | {"tests_passed": test["passed"], "test_exit_code": test["exit_code"],
                       "final_mean_ms": stats["mean"], "final_median_ms": stats["median"],
                       "final_ci95_ms": stats["ci95"], "paired_delta_ms": paired,
-                      "checkpoint_mean_ms": common.interval([p["checkpoint"] * 1000 for p in measured])["mean"],
+                      "checkpoint_mean_ms": checkpoint_mean, "speedup": comparison["speedup"],
+                      "target_speedup": TARGET_SPEEDUP,
                       "meets_target": test == {"passed": 153, "required": 153, "exit_code": 0}
-                                      and stats["mean"] <= TARGET * 1000,
+                                      and comparison["meets_target"],
                       "structural_commitment_changed": signature(candidate_profile) != starting_profile}
     env.write(directory / "grade.json", result)
     return result
